@@ -126,7 +126,8 @@ def update_user_pluggy_credentials(
     client_secret: str,
 ) -> None:
     """Replaces the Pluggy credentials. The webhook secret is cleared: it belonged
-    to the old Pluggy application, so the next registration makes a new one."""
+    to the old Pluggy application. A new one is made with
+    `jobs.webhook_secret_generation` and set in the Dashboard."""
     stored = _load_user(session, household_id, user_id)
     users_repository.update_user(
         session,

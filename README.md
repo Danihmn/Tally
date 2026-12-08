@@ -111,8 +111,9 @@ In production, `https` is required (`--dart-define=ENVIRONMENT=prod`).
 
 1. Log in (`POST /auth/login`, or `/docs`). New users are created with `POST /users`, which needs a logged-in user. The new user joins the household of the creator.
 2. Save the user's Pluggy credentials (`PUT /users/{id}/pluggy-credentials`).
-3. In the Pluggy Dashboard, connect the bank with the **MeuPluggy** connector.
-4. The `item/created` webhook saves the item and starts the first sync.
+3. Set up the user's webhooks in the Pluggy Dashboard (see [`backend/README.md`](backend/README.md), "Setting up the webhooks of a user").
+4. In the Pluggy Dashboard, connect the bank with the **MeuPluggy** connector.
+5. The `item/created` webhook saves the item and starts the first sync.
 
 ## Business rules
 
@@ -136,7 +137,7 @@ In production, `https` is required (`--dart-define=ENVIRONMENT=prod`).
 
 ### Webhooks
 
-Pluggy calls the API when an item changes. The backend registers 3 webhooks per user at startup (`jobs/webhook_registration.py`), pointing to `PUBLIC_BASE_URL`.
+Pluggy calls the API when an item changes. Each user has 3 webhooks pointing to `PUBLIC_BASE_URL`, set **by hand in the Pluggy Dashboard** (the API key cannot manage them). The secret comes from `python -m jobs.webhook_secret_generation <e-mail>` (steps in [`backend/README.md`](backend/README.md)).
 
 | Event | Route | What the backend does |
 |---|---|---|
@@ -147,7 +148,7 @@ Pluggy calls the API when an item changes. The backend registers 3 webhooks per 
 - Pluggy sends the `X-Webhook-Token` header with a per-user secret. Only its hash is stored. A wrong or missing token returns `401`.
 - An item that belongs to another user returns `404`.
 - The answer is `202`. The real work runs in the background, because Pluggy needs a `2XX` in 10 seconds.
-- At startup, if the secret in Pluggy does not match the stored hash, the backend rotates it (new secret in Pluggy first, then the hash in the database).
+- At startup, the backend only checks the webhooks (`jobs/webhook_check.py`) and logs a warning when something is missing.
 
 ### Jobs
 
@@ -200,7 +201,7 @@ The AI uses a model on **AWS Bedrock** in production.
 
 **Domain and Cloudflare.** The API domain (`api.tally-api.com`) goes through **Cloudflare**, which points to the Lightsail server. Caddy still serves HTTPS on the server. Cloudflare is configured in its dashboard, not in this repository. Pluggy webhooks and the mobile app both reach the API through this domain. Still to confirm (not documented yet): whether the DNS record is proxied (orange cloud) or DNS only, and the SSL/TLS mode. See [`backend/README.md`](backend/README.md) ("Domain and Cloudflare").
 
-**Single worker, single instance.** Do not use more than one worker or auto-scaling. Two processes starting together can rotate the webhook secret at the same time, and every webhook would return `401` until a restart. If this is ever needed, add a PostgreSQL advisory lock in `jobs/webhook_registration.py` first (details in [`backend/README.md`](backend/README.md)).
+**Single worker, single instance.** This is how the API runs today (details in [`backend/README.md`](backend/README.md)).
 
 ### Mobile on Firebase
 
