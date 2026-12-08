@@ -29,7 +29,9 @@ Setup, jobs and webhooks are explained in the root `README.md`. When a job, a we
 
 The backend runs on **AWS Lightsail** with Docker Compose (`backend/compose.yaml`: `db`, `api`, `caddy`). The image is `ghcr.io/danihmn/tally`. On every push to `main`, `.github/workflows/deploy.yml` builds and pushes the image, copies `compose.yaml` and `Caddyfile` to the server, runs `alembic upgrade head` and `docker compose up -d`. In production, the public domain (`api.tally-api.com`) replaces ngrok as `PUBLIC_BASE_URL`. Open points are in `backend/README.md` ("Deployment").
 
-Deployment constraint: the API runs with **one worker and one instance** (no auto-scaling). The webhook registration (`register_webhooks`, in the app's `lifespan`) rotates the webhook secret in Pluggy and then stores its hash, and two processes starting together can leave them out of sync (all webhooks return 401 until a restart). If more than one worker is needed, or AWS auto-scaling is turned on, **first** add a PostgreSQL advisory lock (`pg_advisory_lock`, same session, released in a `finally`) around the registration in `jobs/webhook_registration.py`. The code and the notes are in `backend/README.md` ("Deployment").
+The API runs with **one worker and one instance** (no auto-scaling).
+
+Pluggy webhooks are **not** managed by API: `POST`/`PATCH`/`DELETE /webhooks` answer `403 WEBHOOKS_API_FEATURE_NOT_ENABLED` and `GET /webhooks` masks the header values. They are set by hand in the Dashboard, with the secret from `jobs/webhook_secret_generation.py`. The startup job `jobs/webhook_check.py` only reads and warns. Steps in `backend/README.md` ("Setting up the webhooks of a user").
 
 ### Mobile distribution
 

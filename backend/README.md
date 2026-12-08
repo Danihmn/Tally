@@ -118,7 +118,7 @@ Generate the `ENCRYPTION_KEY`:
 python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 ```
 
-If `PUBLIC_BASE_URL` is not set, the automatic webhook registration is skipped (a warning is logged).
+If `PUBLIC_BASE_URL` is not set, the webhook check at startup is skipped (a warning is logged).
 
 ## Running the API
 
@@ -158,9 +158,29 @@ Pluggy tells us when an item is created, updated or deleted by calling a webhook
    ngrok http http://127.0.0.1:8000 --url https://<your-static-domain>.ngrok-free.dev
    ```
 
+Pluggy does not let the API key create or change webhooks (`403 WEBHOOKS_API_FEATURE_NOT_ENABLED`, [Pluggy guide](https://docs.pluggy.ai/en/docs/reference/webhooks)), so they are set **by hand in the Dashboard**.
+
+### Setting up the webhooks of a user
+
+1. With the user already created, generate their secret (it prints the header and the three URLs):
+
+   ```bash
+   uv run python -m jobs.webhook_secret_generation <user e-mail>
+   ```
+
+   On the production server, in `/home/ubuntu/app`:
+
+   ```bash
+   docker compose exec api python -m jobs.webhook_secret_generation <user e-mail>
+   ```
+
+2. In the Pluggy Dashboard, open **that user's application** and, in Webhooks, create (or edit) the three webhooks below, all with the `X-Webhook-Token` header printed by the command. Only the application's Owner can set headers.
+
+Run it again to change the secret, and after changing a user's Pluggy credentials. The old secret stops working at once, and Pluggy does not retry a `401`, so update the Dashboard right away.
+
 How it works:
 
-- At startup (and when a user is created), the backend registers (or fixes) three webhooks of every user in Pluggy, pointing to `PUBLIC_BASE_URL` + the route of each event (`jobs/webhook_registration.py`):
+- At startup (and when a user is created or changes the Pluggy credentials), the backend only **checks** the webhooks (`jobs/webhook_check.py`) and logs a warning for one that is missing, disabled or without the header, and for a user without a secret. Pluggy masks the header values, so a wrong secret is not detected here: it shows up as a `401` in the Dashboard's webhook events.
 
   | Event | Route | What the backend does |
   |---|---|---|
@@ -170,7 +190,7 @@ How it works:
 
 - Pluggy sends the `X-Webhook-Token` header with a per-user secret, shared by the three webhooks. Only its hash is stored in the database.
 - To add a bank you do not touch the database: connect it in Pluggy (Dashboard, application's Demo page, Connect Account, MeuPluggy). Each bank connected in Meu Pluggy is authorized separately, so a bank added later also needs this step.
-- The ngrok domain is static, so the URL does not change between runs. If you change the domain, update `PUBLIC_BASE_URL` and restart the API to register the webhook again.
+- The ngrok domain is static, so the URL does not change between runs. If you change the domain, update `PUBLIC_BASE_URL` and the URLs in the Dashboard.
 - The tunnel must be open when Pluggy updates the data. With it closed, ngrok answers `404 ERR_NGROK_3200` and Pluggy gives up after a few attempts.
 - ngrok's inspector, with the received requests, is at `http://127.0.0.1:4040`.
 
@@ -198,30 +218,14 @@ How it works:
 
 GitHub secrets used: `SSH_HOST`, `SSH_USER`, `SSH_KEY`. The same workflow also builds and distributes the mobile app (see `mobile/README.md` and the root `README.md`).
 
-**Single worker (required for now):**
+**Single worker:**
 
-- The API runs with **one worker, one process** (the Dockerfile's `gunicorn` has no `--workers`, so it uses the default of 1; no `--reload` in production). One instance only: no auto-scaling, no second instance behind a load balancer.
-- Why: the webhook registration (`register_webhooks`, called in the app's `lifespan`) runs at the startup of every process. It reads the webhooks in Pluggy, and if the secret does not match the stored hash it rotates it: new secret in Pluggy first, then its hash in the database. Two processes starting together can do this at the same time. Pluggy then keeps one secret and the database the hash of the other, and every webhook gets a 401 until the next restart.
-- **If more than one worker is ever needed, or AWS auto-scaling is turned on, first implement a lock in the webhook registration** (`jobs/webhook_registration.py`). Use a PostgreSQL advisory lock around the whole loop of users and `ensure_item_webhooks`, on the same session (connection), released in a `finally`:
-
-```python
-from sqlalchemy import text
-
-_WEBHOOK_LOCK_ID = 7_301_001  # arbitrary number, the same in every process
-
-with get_session() as session:
-    session.execute(text("SELECT pg_advisory_lock(:id)"), {"id": _WEBHOOK_LOCK_ID})
-    try:
-        ...  # the loop of users and ensure_item_webhooks
-    finally:
-        session.execute(text("SELECT pg_advisory_unlock(:id)"), {"id": _WEBHOOK_LOCK_ID})
-```
-
-- Notes: the lock belongs to the database connection, so lock and unlock must use the same session. `pg_advisory_xact_lock` does not fit, because the job commits once per user and the lock would be released at the first commit. `pg_try_advisory_lock` (skip the registration when another process holds the lock) is an option, since the other process is already doing the work.
+- The API runs with **one worker, one process** (the Dockerfile's `gunicorn` has no `--workers`, so it uses the default of 1; no `--reload` in production). One instance only.
+- The startup webhook check only reads from Pluggy, so it no longer prevents more workers. Nothing else was reviewed for running more than one process.
 
 **Effect on the project:**
 
-- The static public domain replaces ngrok in production: `PUBLIC_BASE_URL` becomes that domain, and the webhook registration (`jobs/webhook_registration.py`) uses it as it does today.
+- The static public domain replaces ngrok in production: `PUBLIC_BASE_URL` becomes that domain, and the webhooks set in the Dashboard point to it.
 - ngrok stays only for local development.
 
 **Domain and Cloudflare:**
@@ -250,8 +254,8 @@ Prices and plan sizes are not written here because they change. Check the AWS pr
 2. `.env` configured.
 3. API up.
 4. ngrok up.
-5. Create a user and log in (`/docs`).
-6. Connect a bank in Pluggy. The `item/created` webhook registers the item (`POST /pluggy-items` is only needed for items created while the API was down).
+5. Create a user and log in (`/docs`). Set up the user's webhooks (see "Setting up the webhooks of a user").
+6. Connect a bank in Pluggy. The `item/created` webhook saves the item (`POST /pluggy-items` is only needed for items created while the API was down).
 7. Wait for the `item/updated` webhook. Meu Pluggy refreshes every 24 hours and does not allow a manual refresh.
 
 ## Structure

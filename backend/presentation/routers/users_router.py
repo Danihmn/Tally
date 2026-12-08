@@ -8,7 +8,7 @@ from domain.entities import User
 from infra.database.session import get_db
 from infra.security.encryption import encrypt
 from infra.security.password_hasher import get_password_hash
-from jobs.webhook_registration import register_webhooks
+from jobs.webhook_check import check_webhooks
 from presentation.dependencies.auth import get_current_user
 from presentation.schemas.user_schemas import (
     UserCreate,
@@ -52,8 +52,8 @@ def create_user_endpoint(
     )
     created = create_user(session, user)
     session.commit()
-    # The new user's Pluggy application needs its webhooks registered.
-    background_tasks.add_task(register_webhooks)
+    # Warns what is still to be set up in the Dashboard for the new user.
+    background_tasks.add_task(check_webhooks)
     return created  # Pydantic serializes the 'User' entity into 'UserResponse'
 
 
@@ -116,8 +116,8 @@ def update_pluggy_credentials_endpoint(
         body.pluggy_client_secret,
     )
     session.commit()
-    # The new Pluggy application has no webhooks of ours yet.
-    background_tasks.add_task(register_webhooks)
+    # The new Pluggy application has no webhooks of ours yet: warns about it.
+    background_tasks.add_task(check_webhooks)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

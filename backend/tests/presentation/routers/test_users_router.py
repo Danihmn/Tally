@@ -39,7 +39,7 @@ class UsersEndpointTestCase(unittest.TestCase):
         self.addCleanup(app.dependency_overrides.clear)
         self.client = TestClient(app)
         self.mocks = {}
-        for name in (*self.PATCHED, "register_webhooks"):
+        for name in (*self.PATCHED, "check_webhooks"):
             patcher = patch(f"{MODULE}.{name}")
             self.mocks[name] = patcher.start()
             self.addCleanup(patcher.stop)
@@ -127,7 +127,7 @@ class CreateUserEndpointTests(UsersEndpointTestCase):
         self.client.post("/users", json=self._body())
 
         self.session.commit.assert_called_once()
-        self.mocks["register_webhooks"].assert_called_once_with()
+        self.mocks["check_webhooks"].assert_called_once_with()
 
     def test_the_answer_never_carries_a_secret(self):
         response = self.client.post("/users", json=self._body())
@@ -142,7 +142,7 @@ class CreateUserEndpointTests(UsersEndpointTestCase):
         self.assertEqual(response.status_code, 409)
         self.assertEqual(response.json()["code"], "EMAIL_ALREADY_EXISTS")
         self.session.commit.assert_not_called()
-        self.mocks["register_webhooks"].assert_not_called()
+        self.mocks["check_webhooks"].assert_not_called()
 
     def test_invalid_bodies_are_422_without_calling_the_service(self):
         for change in (
@@ -319,7 +319,7 @@ class UpdateUserEndpointTests(UsersEndpointTestCase):
     def test_it_does_not_touch_the_webhooks(self):
         self.client.patch(f"/users/{self.user_id}", json={"surname": "x"})
 
-        self.mocks["register_webhooks"].assert_not_called()
+        self.mocks["check_webhooks"].assert_not_called()
 
 
 class UpdatePluggyCredentialsEndpointTests(UsersEndpointTestCase):
@@ -350,7 +350,7 @@ class UpdatePluggyCredentialsEndpointTests(UsersEndpointTestCase):
     def test_registers_the_webhooks_of_the_new_application(self):
         self.client.put(f"/users/{self.user_id}/pluggy-credentials", json=self.body)
 
-        self.mocks["register_webhooks"].assert_called_once_with()
+        self.mocks["check_webhooks"].assert_called_once_with()
 
     def test_both_values_are_required_and_nothing_else_is_accepted(self):
         for body in (
@@ -376,7 +376,7 @@ class UpdatePluggyCredentialsEndpointTests(UsersEndpointTestCase):
 
         self.assertEqual(response.status_code, 404)
         self.session.commit.assert_not_called()
-        self.mocks["register_webhooks"].assert_not_called()
+        self.mocks["check_webhooks"].assert_not_called()
 
     def test_the_secret_never_comes_back(self):
         response = self.client.put(

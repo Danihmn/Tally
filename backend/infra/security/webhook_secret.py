@@ -1,5 +1,4 @@
 import hashlib
-import hmac
 import secrets
 
 # Not the password hasher: password hasher algorithm is salted, so the same secret never gives the same hash
@@ -13,7 +12,3 @@ def generate_webhook_secret() -> str:
 
 def hash_webhook_secret(secret: str) -> str:
     return hashlib.sha256(secret.encode()).hexdigest()
-
-
-def verify_webhook_secret(secret: str, secret_hash: str) -> bool:
-    return hmac.compare_digest(hash_webhook_secret(secret), secret_hash)
